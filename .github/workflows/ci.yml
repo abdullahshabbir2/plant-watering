@@ -1,0 +1,112 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Unity tests (host, ASan/UBSan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build gcovr
+      - name: Build and run
+        run: |
+          cmake -S firmware/test -B build/host -G Ninja
+          cmake --build build/host
+          ctest --test-dir build/host --output-on-failure
+      - name: Coverage
+        run: |
+          cmake -S firmware/test -B build/cov -G Ninja -DPW_SANITIZE=OFF -DPW_COVERAGE=ON
+          cmake --build build/cov && ctest --test-dir build/cov
+          gcovr -r . --filter firmware/components --exclude '.*test.*' --print-summary \
+            --xml build/coverage.xml
+      - uses: actions/upload-artifact@v4
+        with: { name: coverage, path: build/coverage.xml }
+
+  static-analysis:
+    name: clang-format, cppcheck, MISRA subset
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cppcheck clang-format
+      - name: Formatting
+        run: find firmware -name '*.[ch]' | xargs clang-format --dry-run --Werror
+      - name: cppcheck + MISRA C:2012 subset
+        run: tools/static_analysis.sh
+
+  firmware:
+    name: ESP-IDF build (${{ matrix.variant }})
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.3.2
+    strategy:
+      matrix:
+        variant: [release, hil]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh
+          cd firmware
+          if [ "${{ matrix.variant }}" = hil ]; then
+            idf.py -B ../build/hil -D SDKCONFIG=../build/hil/sdkconfig \
+              -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.hil" build
+          else
+            idf.py -B ../build/release -D SDKCONFIG=../build/release/sdkconfig build
+            idf.py -B ../build/release size
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.variant }}
+          path: |
+            build/${{ matrix.variant }}/plant_watering.bin
+            build/${{ matrix.variant }}/plant_watering.elf
+            build/${{ matrix.variant }}/bootloader/bootloader.bin
+            build/${{ matrix.variant }}/partition_table/partition-table.bin
+            build/${{ matrix.variant }}/flasher_args.json
+
+  api-contract:
+    name: API contract tests (simulator)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r tests/requirements.txt
+      - run: pytest tests/hil -m "not hardware" -v
+
+  hardware:
+    name: KiCad ERC, DRC, fab outputs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check committed layout and export
+        run: KEEP_LAYOUT=1 hardware/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: driver-board
+          path: |
+            hardware/driver_board/fab
+            hardware/driver_board/reports
+
+  release:
+    name: Release artifacts
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [host-tests, static-analysis, firmware, api-contract, hardware]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist }
+      - run: cd dist && zip -r ../plant-watering-${{ github.ref_name }}.zip firmware-release driver-board
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: plant-watering-${{ github.ref_name }}.zip

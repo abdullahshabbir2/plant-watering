@@ -1,0 +1,99 @@
+menu "Plant watering hardware"
+
+    config PW_PIN_PUMP
+        int "Pump MOSFET gate GPIO"
+        default 25
+        help
+            Drives the AO3400A low side switch of the 5 V pump (Q4). Active high.
+
+    config PW_PIN_VALVE1
+        int "Valve 1 MOSFET gate GPIO"
+        default 26
+    config PW_PIN_VALVE2
+        int "Valve 2 MOSFET gate GPIO"
+        default 27
+    config PW_PIN_VALVE3
+        int "Valve 3 MOSFET gate GPIO"
+        default 32
+
+    config PW_PIN_SENSOR_PWR
+        int "Sensor load switch GPIO"
+        default 23
+        help
+            Gate of the P-channel load switch (Q3) that powers the three probes
+            only while they are being read.
+
+    config PW_SENSOR_PWR_ACTIVE_LOW
+        bool "Sensor load switch is active low"
+        default y
+
+    config PW_SENSOR_SETTLE_MS
+        int "Probe settle time after power on (ms)"
+        default 120
+        range 20 1000
+        help
+            The capacitive v2 probe has a 555 oscillator and an RC filter on its
+            output; its voltage needs about 100 ms to settle after power on.
+
+    config PW_SENSOR_SAMPLES
+        int "ADC samples per probe (median window)"
+        default 9
+        range 1 31
+
+    config PW_PIN_SOIL1
+        int "Soil probe 1 GPIO (ADC1)"
+        default 36
+    config PW_PIN_SOIL2
+        int "Soil probe 2 GPIO (ADC1)"
+        default 39
+    config PW_PIN_SOIL3
+        int "Soil probe 3 GPIO (ADC1)"
+        default 34
+
+    config PW_PIN_FLOAT
+        int "Reservoir float switch GPIO"
+        default 35
+        help
+            Input only pin with an external 10k pull up (R9) and RC debounce.
+
+    config PW_FLOAT_CLOSED_WHEN_WATER
+        bool "Float switch closes (reads low) while there is water"
+        default y
+        help
+            With the usual normally open float mounted upside down, the contact
+            closes while the float is lifted. If your switch is the opposite,
+            disable this option.
+
+    config PW_PIN_LED
+        int "Status LED GPIO"
+        default 4
+
+    config PW_PIN_BUTTON
+        int "Setup button GPIO (hold 5 s to clear Wi-Fi credentials)"
+        default 0
+
+    config PW_PUMP_WDT_MS
+        int "Pump stall watchdog timeout (ms)"
+        default 3000
+        range 1000 10000
+        help
+            While the pump runs, the control task must check in at least this
+            often or the pump is cut and a fault is latched.
+
+    config PW_PUMP_HARD_LIMIT_MS
+        int "Pump absolute run limit (ms)"
+        default 10500
+        range 1000 15000
+        help
+            Independent of the configured burst length. Slightly above the
+            10 s burst so the control loop normally stops first.
+
+    config PW_DEBUG_ENDPOINTS
+        bool "Enable test-only endpoints (POST /api/debug/stall)"
+        default n
+        help
+            Lets the HIL test suite block the control task on purpose to prove
+            that the pump stall watchdog cuts the pump. Never enable in a
+            production build.
+
+endmenu

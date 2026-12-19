@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Plant watering</title>
+  <style>
+    :root { --bg:#f6f7f5; --card:#fff; --ink:#1d2b1f; --muted:#667066; --ok:#2e7d32;
+            --warn:#b26a00; --bad:#c62828; --line:#e2e6e0; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#121512; --card:#1c211c; --ink:#e6ebe5; --muted:#9aa59a; --line:#2c342c; }
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+           background:var(--bg); color:var(--ink); }
+    header { display:flex; justify-content:space-between; align-items:center;
+             padding:14px 18px; border-bottom:1px solid var(--line); }
+    header h1 { font-size:18px; margin:0; }
+    main { max-width:1100px; margin:0 auto; padding:16px; display:grid; gap:16px; }
+    .row { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; }
+    .card h2 { font-size:15px; margin:0 0 8px; }
+    .big { font-size:34px; font-weight:600; }
+    .muted { color:var(--muted); font-size:13px; }
+    .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px;
+            border:1px solid var(--line); }
+    .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+    .bar { height:8px; background:var(--line); border-radius:4px; position:relative; margin:8px 0; }
+    .bar i { position:absolute; left:0; top:0; bottom:0; background:var(--ok); border-radius:4px; }
+    .band { position:absolute; top:-3px; bottom:-3px; border-left:2px solid var(--muted);
+            border-right:2px solid var(--muted); }
+    button { font:inherit; padding:6px 10px; border-radius:6px; border:1px solid var(--line);
+             background:var(--card); color:var(--ink); cursor:pointer; }
+    button.primary { background:var(--ok); color:#fff; border-color:var(--ok); }
+    input, select { font:inherit; padding:5px 7px; border-radius:6px; border:1px solid var(--line);
+                    background:var(--bg); color:var(--ink); width:100%; }
+    table { width:100%; border-collapse:collapse; font-size:14px; }
+    td, th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; }
+    #msg { min-height:1.4em; }
+    .actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Plant watering</h1>
+  <span class="muted" id="sys">connecting...</span>
+</header>
+<main>
+  <div class="row" id="alerts"></div>
+  <div class="row" id="pots"></div>
+
+  <div class="card">
+    <h2>Moisture, last <select id="range" style="width:auto">
+      <option value="24">24 h</option><option value="168">7 days</option>
+      <option value="1008">6 weeks</option></select></h2>
+    <canvas id="chart" height="110"></canvas>
+  </div>
+
+  <div class="row">
+    <div class="card">
+      <h2>Settings</h2>
+      <table id="cfg"><thead><tr><th></th><th>Pot 1</th><th>Pot 2</th><th>Pot 3</th></tr></thead>
+        <tbody></tbody></table>
+      <div class="actions"><button class="primary" id="save">Save settings</button></div>
+    </div>
+    <div class="card">
+      <h2>Access</h2>
+      <p class="muted">Changes need the API token shown after setup and printed on the serial
+        console at boot. It is kept in this browser only.</p>
+      <input id="token" type="password" placeholder="API token" autocomplete="off">
+      <div class="actions">
+        <button id="savetok">Remember token</button>
+        <button id="clearfault">Clear pump fault</button>
+      </div>
+      <p id="msg" class="muted"></p>
+    </div>
+  </div>
+</main>
+<script src="/chart.umd.min.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const FIELDS = [
+  ["enabled", "Enabled", "bool"], ["low", "Start below %", "num"], ["high", "Stop at %", "num"],
+  ["max_pump_s", "Burst (s, max 10)", "num"], ["soak_min", "Soak (min)", "num"],
+  ["daily_cap_ml", "Daily cap (ml)", "num"], ["flow_ml_per_s", "Flow (ml/s)", "num"],
+];
+let token = localStorage.getItem("pw_token") || "";
+$("token").value = token;
+
+function say(text, cls) { $("msg").textContent = text; $("msg").className = cls || "muted"; }
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+    body: JSON.stringify(body),
+  };
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function ago(ts, now) {
+  if (!ts) return "never";
+  const m = Math.round((now - ts) / 60);
+  return m < 60 ? m + " min ago" : Math.round(m / 60) + " h ago";
+}
+
+function renderPots(st) {
+  const now = st.time || 0;
+  $("pots").innerHTML = st.pots.map((p) => {
+    const m = p.moisture === null ? "--" : p.moisture + "%";
+    const w = p.moisture === null ? 0 : p.moisture;
+    const cls = p.state === "sensor_fault" ? "bad" : (p.state === "capped" ? "warn" : "ok");
+    return `<div class="card"><h2>Pot ${p.id} <span class="pill ${cls}">${p.state}</span></h2>
+      <div class="big">${m}</div>
+      <div class="bar"><span class="band" style="left:${p.low}%;width:${p.high - p.low}%"></span>
+        <i style="width:${w}%"></i></div>
+      <div class="muted">${p.used_today_ml} / ${p.daily_cap_ml} ml today,
+        ${p.bursts_today} bursts, watered ${ago(p.last_watered, now)}</div>
+      <div class="muted">probe ${p.raw_mv} mV (${p.sensor}${p.calibrated ? "" : ", factory calibration"})</div>
+      <div class="actions">
+        <button data-water="${p.id}">Water 5 s</button>
+        <button data-cal="${p.id}" data-point="dry">Capture dry</button>
+        <button data-cal="${p.id}" data-point="wet">Capture wet</button>
+      </div></div>`;
+  }).join("");
+}
+
+function renderAlerts(st) {
+  const a = [];
+  if (!st.reservoir_ok) a.push(["bad", "Reservoir empty: watering is locked out until it is refilled."]);
+  if (st.pump.fault) a.push(["bad", "Pump watchdog tripped. Check the logs, then clear the fault."]);
+  st.pots.filter((p) => p.state === "sensor_fault")
+    .forEach((p) => a.push(["warn", `Pot ${p.id} probe reading out of range (${p.raw_mv} mV).`]));
+  if (st.ota.status !== "idle") a.push(["warn", `Update: ${st.ota.status} ${st.ota.progress}%`]);
+  $("alerts").innerHTML = a.map(([c, t]) => `<div class="card ${c}">${t}</div>`).join("");
+}
+
+async function refresh() {
+  try {
+    const st = await api("/api/status");
+    $("sys").textContent = `v${st.fw} · ${st.wifi.ip || "no IP"} · ${st.wifi.rssi} dBm · ` +
+      (st.pump.running ? `pump on (pot ${st.pump.pot})` : "pump off") +
+      (st.time_synced ? "" : " · clock not synced");
+    renderPots(st);
+    renderAlerts(st);
+  } catch (e) { $("sys").textContent = "offline: " + e.message; }
+}
+
+let chart;
+async function loadHistory() {
+  const h = await api("/api/history?hours=" + $("range").value);
+  const rows = h.records.slice().reverse();          /* device sends newest first */
+  const labels = rows.map((r) => new Date(r[0] * 1000));
+  const ds = [1, 2, 3].map((i) => ({
+    label: "Pot " + i, data: rows.map((r) => r[i]), spanGaps: false, pointRadius: 0, tension: 0.2,
+  }));
+  ds.push({ label: "Water (ml)", type: "bar", yAxisID: "ml",
+            data: rows.map((r) => r[4] + r[5] + r[6]) });
+  const cfg = {
+    type: "line", data: { labels: labels.map((d) => d.toLocaleString()), datasets: ds },
+    options: { animation: false, interaction: { mode: "index", intersect: false },
+      scales: { y: { min: 0, max: 100, title: { display: true, text: "%" } },
+                ml: { position: "right", beginAtZero: true, grid: { drawOnChartArea: false } },
+                x: { ticks: { maxTicksLimit: 8 } } } },
+  };
+  if (chart) chart.destroy();
+  chart = new Chart($("chart"), cfg);
+}
+
+async function loadConfig() {
+  const c = await api("/api/config");
+  $("cfg").querySelector("tbody").innerHTML = FIELDS.map(([k, label, t]) =>
+    `<tr><td>${label}</td>` + c.pots.map((p, i) => t === "bool"
+      ? `<td><input type="checkbox" data-k="${k}" data-i="${i}" ${p[k] ? "checked" : ""}></td>`
+      : `<td><input type="number" step="any" data-k="${k}" data-i="${i}" value="${p[k]}"></td>`)
+      .join("") + "</tr>").join("");
+}
+
+$("save").onclick = async () => {
+  const pots = [{}, {}, {}];
+  document.querySelectorAll("#cfg input").forEach((el) => {
+    pots[+el.dataset.i][el.dataset.k] = el.type === "checkbox" ? el.checked : +el.value;
+  });
+  try { await api("/api/config", { pots }); say("Settings saved.", "ok"); }
+  catch (e) { say("Not saved: " + e.message, "bad"); }
+};
+$("savetok").onclick = () => { token = $("token").value.trim();
+  localStorage.setItem("pw_token", token); say("Token saved in this browser."); };
+$("clearfault").onclick = async () => {
+  try { await api("/api/fault/clear", {}); say("Fault cleared.", "ok"); refresh(); }
+  catch (e) { say(e.message, "bad"); }
+};
+$("pots").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  try {
+    if (b.dataset.water) {
+      await api("/api/water", { pot: +b.dataset.water, seconds: 5 });
+      say(`Pot ${b.dataset.water}: burst queued.`, "ok");
+    } else if (b.dataset.cal) {
+      const r = await api("/api/calibrate", { pot: +b.dataset.cal, point: b.dataset.point });
+      say(`Pot ${r.pot}: dry ${r.dry_mv} mV, wet ${r.wet_mv} mV.`, "ok");
+    }
+  } catch (e) { say(e.message, "bad"); }
+});
+$("range").onchange = loadHistory;
+
+refresh(); loadConfig(); loadHistory();
+setInterval(refresh, 5000);
+setInterval(loadHistory, 600000);
+</script>
+</body>
+</html>

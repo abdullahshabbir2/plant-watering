@@ -1,0 +1,3 @@
+# Overlay for the HIL test build:
+#   idf.py -B build/hil -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.hil" build
+CONFIG_PW_DEBUG_ENDPOINTS=y
