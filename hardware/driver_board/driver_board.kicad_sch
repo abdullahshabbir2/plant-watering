@@ -9696,7 +9696,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12"
+		(property "Footprint" "Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal"
 			(at 39.37 59.69 0)
 			(effects
 				(font
@@ -9723,7 +9723,7 @@
 				(hide yes)
 			)
 		)
-		(property "Manufacturer" "Korean Hroparts"
+		(property "Manufacturer" "GCT"
 			(at 39.37 59.69 0)
 			(effects
 				(font
@@ -9732,7 +9732,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "TYPE-C-31-M-12"
+		(property "MPN" "USB4105-GF-A"
 			(at 39.37 59.69 0)
 			(effects
 				(font
@@ -10465,7 +10465,7 @@
 				)
 			)
 		)
-		(property "Footprint" "Fuse:Fuse_1812_4532Metric"
+		(property "Footprint" "Fuse:Fuse_1206_3216Metric"
 			(at 100.33 44.45 0)
 			(effects
 				(font
@@ -10492,7 +10492,7 @@
 				(hide yes)
 			)
 		)
-		(property "Manufacturer" "Bourns"
+		(property "Manufacturer" "Littelfuse"
 			(at 100.33 44.45 0)
 			(effects
 				(font
@@ -10501,7 +10501,7 @@
 				(hide yes)
 			)
 		)
-		(property "MPN" "MF-MSMF150-2"
+		(property "MPN" "1206L150THYR"
 			(at 100.33 44.45 0)
 			(effects
 				(font

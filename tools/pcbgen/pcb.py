@@ -303,7 +303,7 @@ def stitch_ground(board, b, pitch=3.0, via_d=0.6, drill=0.3, clearance=0.5):
     return added
 
 
-def repair_layer_changes(b, via_d=0.6, drill=0.3, snap=0.3):
+def repair_layer_changes(b, via_d=0.6, drill=0.3, snap=0.02):
     """Add a via where tracks of one net end on different outer layers at (almost) the
     same point with no via there: the session import occasionally drops one."""
     t = pcbnew.ToMM
@@ -326,7 +326,7 @@ def repair_layer_changes(b, via_d=0.6, drill=0.3, snap=0.3):
 
     added = 0
     for n, layer, x, y in ends:
-        if layer != pcbnew.F_Cu or near(n, x, y, 0.45):
+        if layer != pcbnew.F_Cu or near(n, x, y, 0.6):
             continue
         if any(n2 == n and l2 == pcbnew.B_Cu and (x2 - x) ** 2 + (y2 - y) ** 2 <= snap * snap
                for n2, l2, x2, y2 in ends):
@@ -339,6 +339,43 @@ def repair_layer_changes(b, via_d=0.6, drill=0.3, snap=0.3):
             holes.append((n, x, y))
             added += 1
     return added
+
+
+def remove_dangling(b, tol=0.01):
+    """Delete track segments with an end that touches nothing of their own net
+    (stubs left behind by the router); repeat until none are left."""
+    removed = 0
+    while True:
+        pts = {}
+        for tr in b.GetTracks():
+            if tr.GetClass() == "PCB_VIA":
+                continue
+            for pt in (tr.GetStart(), tr.GetEnd()):
+                k = (tr.GetNetname(), tr.GetLayer(), round(pt.x / 10000), round(pt.y / 10000))
+                pts[k] = pts.get(k, 0) + 1
+        vias = [(v.GetNetname(), v.GetPosition(), v.GetWidth(pcbnew.F_Cu) // 2)
+                for v in b.GetTracks() if v.GetClass() == "PCB_VIA"]
+        pads = [p for fp in b.GetFootprints() for p in fp.Pads()]
+        dead = []
+        for tr in b.GetTracks():
+            if tr.GetClass() == "PCB_VIA":
+                continue
+            for pt in (tr.GetStart(), tr.GetEnd()):
+                k = (tr.GetNetname(), tr.GetLayer(), round(pt.x / 10000), round(pt.y / 10000))
+                if pts[k] > 1:
+                    continue
+                if any(n == tr.GetNetname() and (vp - pt).EuclideanNorm() <= r for n, vp, r in vias):
+                    continue
+                if any(pd.GetNetname() == tr.GetNetname() and pd.IsOnLayer(tr.GetLayer())
+                       and pd.HitTest(pt) for pd in pads):
+                    continue
+                dead.append(tr)
+                break
+        if not dead:
+            return removed
+        for tr in dead:
+            b.Remove(tr)
+            removed += 1
 
 
 def add_ground_pours(board, b):
@@ -365,6 +402,7 @@ def finish(board, out_dir: Path, ses: Path | None):
     add_ground_pours(board, b)
     if ses is not None and ses.exists():
         repair_layer_changes(b)
+        remove_dangling(b)
         stitched = stitch_ground(board, b)
     filler = pcbnew.ZONE_FILLER(b)
     filler.Fill(b.Zones())

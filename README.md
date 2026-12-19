@@ -2,7 +2,7 @@
 
 An ESP32 controller that keeps soil moisture in range for three pots, waters through one pump and three valves with hard safety limits, and logs moisture and water use to a dashboard served by the device itself.
 
-![Driver board, top side (KiCad render)](hardware/driver_board/fab/render-top.png)
+![Driver board rev A, KiCad 3D render with all parts populated](hardware/driver_board/fab/render-iso.png)
 
 ## Status
 
@@ -134,10 +134,11 @@ Custom two layer driver board, 90 x 65 mm: ESP32-WROOM-32E, three capacitive v2 
 
 * Schematic: [driver_board-schematic.pdf](hardware/driver_board/fab/driver_board-schematic.pdf)
 * BOM: [bom.csv](hardware/driver_board/fab/bom.csv) (35 lines, 72 parts). Check stock and current MPNs before ordering.
+* 3D renders (every part has its KiCad 3D model): [isometric](hardware/driver_board/fab/render-iso.png), [top](hardware/driver_board/fab/render-top.png), [bottom](hardware/driver_board/fab/render-bottom.png)
 * Gerbers and drill files: [gerbers.zip](hardware/driver_board/fab/gerbers.zip), pick and place: [positions.csv](hardware/driver_board/fab/positions.csv)
 * Reports: [ERC](hardware/driver_board/reports/erc.md), [DRC](hardware/driver_board/reports/drc.md)
 
-The board was autorouted with Freerouting (595 track segments, 161 vias of which 126 are ground stitching) and passes DRC with no errors. It has not been fabricated or reviewed by a second engineer; review the pump current paths and the USB pair by eye before ordering. See [hardware/README.md](hardware/README.md).
+The board was autorouted with Freerouting (628 track segments, 163 vias of which 123 are ground stitching) and passes DRC with no errors. It has not been fabricated or reviewed by a second engineer; review the pump current paths and the USB pair by eye before ordering. See [hardware/README.md](hardware/README.md).
 
 ## Results
 

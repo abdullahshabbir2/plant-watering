@@ -19,8 +19,8 @@ BOARD = Board(
         # 0.6 mm on 1 oz outer copper carries about 1.8 A at a 10 C rise (IPC-2221).
         "Power": {"track": 0.6, "clearance": 0.2, "via": 0.8, "drill": 0.4,
                   "nets": ["+5V", "PUMP_N", "VALVE1_N", "VALVE2_N", "VALVE3_N"]},
-        # VBUS leaves the 0.5 mm pitch USB-C pads, so it starts narrower.
-        "VBus": {"track": 0.4, "clearance": 0.2, "via": 0.8, "drill": 0.4, "nets": ["VBUS"]},
+        # VBUS leaves 0.3 mm wide USB-C pads at 0.5 mm pitch; four parallel pads share the current.
+        "VBus": {"track": 0.3, "clearance": 0.2, "via": 0.8, "drill": 0.4, "nets": ["VBUS"]},
         "Supply3V3": {"track": 0.4, "clearance": 0.2, "via": 0.8, "drill": 0.4,
                       "nets": ["+3V3", "VSENS"]},
     },
@@ -82,19 +82,19 @@ ESP_PINS = {
 PARTS = [
     # ---------------- power ----------------
     Part("J1", "Connector:USB_C_Receptacle_USB2.0_16P", "USB-C",
-         "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12",
+         "Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal",
          {"A1": "GND", "A12": "GND", "B1": "GND", "B12": "GND", "S1": "GND",
           "A4": "VBUS", "A9": "VBUS", "B4": "VBUS", "B9": "VBUS",
           "A5": "CC1", "B5": "CC2", "A6": "USB_DP", "B6": "USB_DP", "A7": "USB_DN", "B7": "USB_DN"},
-         (40, 60), (4.3, 30.0, 270), {"Manufacturer": "Korean Hroparts", "MPN": "TYPE-C-31-M-12"}),
+         (40, 60), (4.3, 30.0, 270), {"Manufacturer": "GCT", "MPN": "USB4105-GF-A"}),
     R("R1", "5.1k", "CC1", "GND", (75, 45), (11.0, 24.0, 90)),
     R("R2", "5.1k", "CC2", "GND", (85, 45), (11.0, 36.0, 90)),
     Part("U4", "Power_Protection:USBLC6-2SC6", "USBLC6-2SC6", "Package_TO_SOT_SMD:SOT-23-6",
          {"1": "USB_DP", "6": "USB_DP", "3": "USB_DN", "4": "USB_DN", "2": "GND", "5": "VBUS"},
          (75, 80), (12.0, 30.0, 90), {"Manufacturer": "STMicroelectronics", "MPN": "USBLC6-2SC6"}),
-    Part("F1", "Device:Polyfuse_Small", "1.5A hold", "Fuse:Fuse_1812_4532Metric",
+    Part("F1", "Device:Polyfuse_Small", "1.5A hold", "Fuse:Fuse_1206_3216Metric",
          {"1": "VBUS", "2": "+5V"}, (100, 45), (12.0, 43.0, 90),
-         {"Manufacturer": "Bourns", "MPN": "MF-MSMF150-2"}),
+         {"Manufacturer": "Littelfuse", "MPN": "1206L150THYR"}),
     Part("C1", "Device:C_Polarized_Small", "470uF 10V", "Capacitor_SMD:CP_Elec_8x10",
          {"1": "+5V", "2": "GND"}, (115, 45), (13.0, 54.0, 0),
          {"Manufacturer": "Panasonic", "MPN": "EEE-FK1A471P"}),

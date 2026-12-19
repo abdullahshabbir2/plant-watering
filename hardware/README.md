@@ -10,14 +10,18 @@ KEEP_LAYOUT=1 hardware/build.sh   # keep the committed layout, check and export 
 
 Needs Docker (`kicad/kicad:9.0`); routing also needs Java 21 and downloads Freerouting 2.1.0 from its GitHub release.
 
+## 3D models
+
+Every footprint on the board has its official KiCad 3D model; `tools/pcbgen/fetch_3d_models.sh` pulls only those files from the kicad-packages3D library (sparse clone) and the build renders top, bottom and isometric views into `fab/`. Parts were chosen so that none is missing a model (the USB-C receptacle is a GCT USB4105-GF-A and the polyfuse a 1206 part for that reason).
+
 ## What was checked
 
 | Check | Result |
 |---|---|
 | ERC | 0 errors, 0 warnings ([reports/erc.md](driver_board/reports/erc.md)) |
 | Schematic to PCB parity | clean |
-| DRC | 0 errors, 0 unconnected items, 3 silkscreen warnings ([reports/drc.md](driver_board/reports/drc.md)) |
-| Routing | autorouted with Freerouting 2.1.0: 595 segments, 161 vias (126 ground stitching), ground pours on both layers |
+| DRC | 0 errors, 0 unconnected items, 2 silkscreen warnings ([reports/drc.md](driver_board/reports/drc.md)) |
+| Routing | autorouted with Freerouting 2.1.0: 628 segments, 163 vias (123 ground stitching), ground pours on both layers |
 
 Gerbers are only exported when the board routes with zero unconnected items. Not done yet: fabrication, assembly, and a human review of the autorouted result. Before ordering, look over the pump current paths, the antenna keepout and the USB pair, and check MPNs and stock in `bom.csv`.
 

@@ -85,7 +85,7 @@
       {
         "name": "VBus",
         "clearance": 0.2,
-        "track_width": 0.4,
+        "track_width": 0.3,
         "via_diameter": 0.8,
         "via_drill": 0.4,
         "diff_pair_gap": 0.25,
