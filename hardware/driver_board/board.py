@@ -16,8 +16,11 @@ BOARD = Board(
     mounting_holes=[(4.5, 4.5), (85.5, 4.0), (4.5, 60.5), (85.5, 60.5)],
     power_nets=("GND", "+3V3", "+5V", "VBUS"),
     netclasses={
-        "Power": {"track": 0.8, "clearance": 0.2, "via": 1.0, "drill": 0.5,
-                  "nets": ["+5V", "VBUS", "PUMP_N", "VALVE1_N", "VALVE2_N", "VALVE3_N"]},
+        # 0.6 mm on 1 oz outer copper carries about 1.8 A at a 10 C rise (IPC-2221).
+        "Power": {"track": 0.6, "clearance": 0.2, "via": 0.8, "drill": 0.4,
+                  "nets": ["+5V", "PUMP_N", "VALVE1_N", "VALVE2_N", "VALVE3_N"]},
+        # VBUS leaves the 0.5 mm pitch USB-C pads, so it starts narrower.
+        "VBus": {"track": 0.4, "clearance": 0.2, "via": 0.8, "drill": 0.4, "nets": ["VBUS"]},
         "Supply3V3": {"track": 0.4, "clearance": 0.2, "via": 0.8, "drill": 0.4,
                       "nets": ["+3V3", "VSENS"]},
     },

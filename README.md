@@ -13,7 +13,7 @@ An ESP32 controller that keeps soil moisture in range for three pots, waters thr
 | Static analysis | Complete | clang-format, cppcheck, MISRA C:2012 subset (deviations documented) |
 | Web dashboard and JSON API | Complete | API contract tests against the device simulator |
 | Driver board schematic | Complete | KiCad 9 ERC: 0 errors, 0 warnings |
-| Driver board layout | Placed, **not routed yet** | DRC clean apart from the unrouted connections; schematic parity clean |
+| Driver board layout | Routed (Freerouting), ground pours, stitching vias | KiCad 9 DRC: 0 errors, 0 unconnected; schematic parity clean; Gerbers exported |
 | Bench and soak tests | Written, **not run** | Need the assembled board (see [docs/testing.md](docs/testing.md)) |
 
 Nothing in this repository has run on real hardware yet. Every figure under [Results](#results) is a build target, not a measurement.
@@ -134,9 +134,10 @@ Custom two layer driver board, 90 x 65 mm: ESP32-WROOM-32E, three capacitive v2 
 
 * Schematic: [driver_board-schematic.pdf](hardware/driver_board/fab/driver_board-schematic.pdf)
 * BOM: [bom.csv](hardware/driver_board/fab/bom.csv) (35 lines, 72 parts). Check stock and current MPNs before ordering.
+* Gerbers and drill files: [gerbers.zip](hardware/driver_board/fab/gerbers.zip), pick and place: [positions.csv](hardware/driver_board/fab/positions.csv)
 * Reports: [ERC](hardware/driver_board/reports/erc.md), [DRC](hardware/driver_board/reports/drc.md)
 
-The layout is placed but not routed yet, so no Gerbers are published. `hardware/build.sh` routes it with Freerouting and exports Gerbers once routing is enabled; see [hardware/README.md](hardware/README.md).
+The board was autorouted with Freerouting (595 track segments, 161 vias of which 126 are ground stitching) and passes DRC with no errors. It has not been fabricated or reviewed by a second engineer; review the pump current paths and the USB pair by eye before ordering. See [hardware/README.md](hardware/README.md).
 
 ## Results
 

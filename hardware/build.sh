@@ -36,7 +36,7 @@ if [ -z "${KEEP_LAYOUT:-}" ]; then
   if [ "$ROUTE" = "1" ]; then
     echo "== autorouting (Freerouting)"
     [ -f "$FREEROUTING_JAR" ] || { mkdir -p "$(dirname "$FREEROUTING_JAR")"; curl -sSL -o "$FREEROUTING_JAR" "$FREEROUTING_URL"; }
-    java -jar "$FREEROUTING_JAR" -de "$BOARD_DIR/$NAME.dsn" -do "$BOARD_DIR/$NAME.ses" -mp 30 \
+    java -jar "$FREEROUTING_JAR" -de "$BOARD_DIR/$NAME.dsn" -do "$BOARD_DIR/$NAME.ses" -mp 20 \
       --gui.enabled=false > "$REPORTS/freerouting.log" 2>&1 || true
     SES="$BOARD_DIR/$NAME.ses"
   fi

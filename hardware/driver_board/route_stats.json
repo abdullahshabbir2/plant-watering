@@ -1,5 +1,6 @@
 {
-  "tracks": 0,
-  "vias": 0,
-  "unrouted": 107
+  "tracks": 595,
+  "vias": 161,
+  "ground_stitching_vias": 126,
+  "unrouted": 0
 }

@@ -25,9 +25,11 @@ def mm(v: float) -> int:
     return pcbnew.FromMM(v)
 
 
-def write_project(board, path: Path):
+def write_project(board, path: Path, margin: float = 0.0):
+    """margin is added to every net class clearance: the autorouter works with a little
+    extra so rounding in the session import never breaks the real DRC limits."""
     classes = [{
-        "name": "Default", "clearance": 0.2, "track_width": 0.25, "via_diameter": 0.6,
+        "name": "Default", "clearance": round(0.2 + margin, 3), "track_width": 0.25, "via_diameter": 0.6,
         "via_drill": 0.3, "diff_pair_gap": 0.25, "diff_pair_width": 0.2,
         "diff_pair_via_gap": 0.25, "microvia_diameter": 0.3, "microvia_drill": 0.1,
         "line_style": 0, "wire_width": 6, "bus_width": 12, "pcb_color": "rgba(0, 0, 0, 0.000)",
@@ -36,7 +38,7 @@ def write_project(board, path: Path):
     patterns = []
     for i, (name, nc) in enumerate(board.netclasses.items()):
         c = dict(classes[0])
-        c.update({"name": name, "clearance": nc.get("clearance", 0.2),
+        c.update({"name": name, "clearance": round(nc.get("clearance", 0.2) + margin, 3),
                   "track_width": nc["track"], "via_diameter": nc.get("via", 0.8),
                   "via_drill": nc.get("drill", 0.4), "priority": i})
         classes.append(c)
@@ -117,7 +119,7 @@ def _zone(board_obj, net, layer, pts, keepout=False, priority=0):
     else:
         z.SetNet(net)
         z.SetAssignedPriority(priority)
-        z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
+        z.SetPadConnection(pcbnew.ZONE_CONNECTION_THT_THERMAL)  # SMD pads solid
         z.SetMinThickness(mm(0.2))
         z.SetThermalReliefGap(mm(0.3))
         z.SetThermalReliefSpokeWidth(mm(0.4))
@@ -138,7 +140,7 @@ def place(board, parts, out_dir: Path):
     subprocess.run([sys.executable, "-c",
                     f"import pcbnew; pcbnew.SaveBoard({str(pcb_path)!r}, pcbnew.BOARD())"],
                    check=True, capture_output=True)
-    write_project(board, out_dir / f"{board.name}.kicad_pro")
+    write_project(board, out_dir / f"{board.name}.kicad_pro", margin=0.01)
     b = pcbnew.LoadBoard(str(pcb_path))
     b.SetCopperLayerCount(board.layers)
     if board.layers == 4:
@@ -223,15 +225,8 @@ def place(board, parts, out_dir: Path):
     for (x1, y1, x2, y2) in board.keepouts:
         _zone(b, None, pcbnew.F_Cu, [(x1, y1), (x2, y1), (x2, y2), (x1, y2)], keepout=True)
 
-    m = 0.5
-    rect = [(m, m), (board.width - m, m), (board.width - m, board.height - m), (m, board.height - m)]
-    gnd = net(board.gnd_net)
-    copper = [pcbnew.F_Cu, pcbnew.B_Cu]
-    if board.layers == 4:
-        copper += [pcbnew.In1_Cu]
-    for layer in copper:
-        _zone(b, gnd, layer, rect)
-
+    # Ground pours are added after routing (finish), so the autorouter routes ground as
+    # ordinary tracks and every ground pad is connected even where a pour gets cut up.
     pcbnew.SaveBoard(str(pcb_path), b)
     b = pcbnew.LoadBoard(str(pcb_path))
     if not pcbnew.ExportSpecctraDSN(b, str(out_dir / f"{board.name}.dsn")):
@@ -239,16 +234,144 @@ def place(board, parts, out_dir: Path):
     return pcb_path
 
 
+def _seg_dist(px, py, ax, ay, bx, by):
+    dx, dy = bx - ax, by - ay
+    L = dx * dx + dy * dy
+    t = 0.0 if L == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / L))
+    cx, cy = ax + t * dx, ay + t * dy
+    return ((px - cx) ** 2 + (py - cy) ** 2) ** 0.5
+
+
+def stitch_ground(board, b, pitch=3.0, via_d=0.6, drill=0.3, clearance=0.5):
+    """Drop ground vias on a grid wherever they clear all other copper and parts, so the
+    top and bottom pours stay one connected ground after routing cuts them up."""
+    gnd = b.FindNet(board.gnd_net)
+    t = pcbnew.ToMM
+    obstacles = []  # (kind, data, net)
+    for tr in b.GetTracks():
+        if tr.GetNetname() == board.gnd_net:
+            continue
+        if tr.GetClass() == "PCB_VIA":
+            obstacles.append(("pt", (t(tr.GetPosition().x), t(tr.GetPosition().y)),
+                              t(tr.GetWidth(pcbnew.F_Cu)) / 2))
+        else:
+            obstacles.append(("seg", (t(tr.GetStart().x), t(tr.GetStart().y),
+                                      t(tr.GetEnd().x), t(tr.GetEnd().y)), t(tr.GetWidth()) / 2))
+    boxes = []
+    for fp in b.GetFootprints():
+        if fp.GetReference().startswith("H"):
+            continue
+        cy = fp.GetCourtyard(pcbnew.F_CrtYd if not fp.IsFlipped() else pcbnew.B_CrtYd)
+        bb = cy.BBox() if cy.OutlineCount() else fp.GetBoundingBox(False)
+        boxes.append((t(bb.GetLeft()), t(bb.GetTop()), t(bb.GetRight()), t(bb.GetBottom())))
+        for pad in fp.Pads():
+            pb = pad.GetBoundingBox()
+            boxes.append((t(pb.GetLeft()), t(pb.GetTop()), t(pb.GetRight()), t(pb.GetBottom())))
+    for (x1, y1, x2, y2) in board.keepouts:
+        boxes.append((x1, y1, x2, y2))
+    for z in b.Zones():
+        if z.GetIsRuleArea():
+            bb = z.GetBoundingBox()
+            boxes.append((t(bb.GetLeft()), t(bb.GetTop()), t(bb.GetRight()), t(bb.GetBottom())))
+    for (hx, hy) in board.mounting_holes:
+        boxes.append((hx - 3.5, hy - 3.5, hx + 3.5, hy + 3.5))
+    r = via_d / 2 + clearance
+    added = 0
+    y = 2.0
+    while y < board.height - 2.0:
+        x = 2.0
+        while x < board.width - 2.0:
+            ok = all(not (bx1 - r < x < bx2 + r and by1 - r < y < by2 + r)
+                     for (bx1, by1, bx2, by2) in boxes)
+            if ok:
+                for kind, d, half in obstacles:
+                    dist = ((x - d[0]) ** 2 + (y - d[1]) ** 2) ** 0.5 if kind == "pt" \
+                        else _seg_dist(x, y, *d)
+                    if dist < half + r:
+                        ok = False
+                        break
+            if ok:
+                v = pcbnew.PCB_VIA(b)
+                v.SetPosition(pcbnew.VECTOR2I(mm(x), mm(y)))
+                v.SetWidth(mm(via_d))
+                v.SetDrill(mm(drill))
+                v.SetNet(gnd)
+                b.Add(v)
+                added += 1
+            x += pitch
+        y += pitch
+    return added
+
+
+def repair_layer_changes(b, via_d=0.6, drill=0.3, snap=0.3):
+    """Add a via where tracks of one net end on different outer layers at (almost) the
+    same point with no via there: the session import occasionally drops one."""
+    t = pcbnew.ToMM
+    holes = []
+    for tr in b.GetTracks():
+        if tr.GetClass() == "PCB_VIA":
+            holes.append((tr.GetNetname(), t(tr.GetPosition().x), t(tr.GetPosition().y)))
+    for fp in b.GetFootprints():
+        for pad in fp.Pads():
+            if pad.HasHole():
+                holes.append((pad.GetNetname(), t(pad.GetPosition().x), t(pad.GetPosition().y)))
+    ends = []
+    for tr in b.GetTracks():
+        if tr.GetClass() != "PCB_VIA":
+            for pt in (tr.GetStart(), tr.GetEnd()):
+                ends.append((tr.GetNetname(), tr.GetLayer(), t(pt.x), t(pt.y)))
+
+    def near(n, x, y, r):
+        return any(hn == n and (hx - x) ** 2 + (hy - y) ** 2 <= r * r for hn, hx, hy in holes)
+
+    added = 0
+    for n, layer, x, y in ends:
+        if layer != pcbnew.F_Cu or near(n, x, y, 0.45):
+            continue
+        if any(n2 == n and l2 == pcbnew.B_Cu and (x2 - x) ** 2 + (y2 - y) ** 2 <= snap * snap
+               for n2, l2, x2, y2 in ends):
+            v = pcbnew.PCB_VIA(b)
+            v.SetPosition(pcbnew.VECTOR2I(mm(x), mm(y)))
+            v.SetWidth(mm(via_d))
+            v.SetDrill(mm(drill))
+            v.SetNet(b.FindNet(n))
+            b.Add(v)
+            holes.append((n, x, y))
+            added += 1
+    return added
+
+
+def add_ground_pours(board, b):
+    m = 0.5
+    rect = [(m, m), (board.width - m, m), (board.width - m, board.height - m), (m, board.height - m)]
+    gnd = b.FindNet(board.gnd_net)
+    copper = [pcbnew.F_Cu, pcbnew.B_Cu]
+    if board.layers == 4:
+        copper += [pcbnew.In1_Cu]
+    for z in list(b.Zones()):
+        if not z.GetIsRuleArea():
+            b.Remove(z)
+    for layer in copper:
+        _zone(b, gnd, layer, rect)
+
+
 def finish(board, out_dir: Path, ses: Path | None):
     pcb_path = out_dir / f"{board.name}.kicad_pcb"
     b = pcbnew.LoadBoard(str(pcb_path))
+    stitched = 0
     if ses is not None and ses.exists():
         if not pcbnew.ImportSpecctraSES(b, str(ses)):
             raise RuntimeError("SES import failed")
+    add_ground_pours(board, b)
+    if ses is not None and ses.exists():
+        repair_layer_changes(b)
+        stitched = stitch_ground(board, b)
     filler = pcbnew.ZONE_FILLER(b)
     filler.Fill(b.Zones())
     pcbnew.SaveBoard(str(pcb_path), b)
+    write_project(board, out_dir / f"{board.name}.kicad_pro")  # real clearances for DRC
     tracks = [t for t in b.GetTracks() if t.GetClass() == "PCB_TRACK"]
     vias = [t for t in b.GetTracks() if t.GetClass() == "PCB_VIA"]
     unrouted = b.GetConnectivity().GetUnconnectedCount(False)
-    return {"tracks": len(tracks), "vias": len(vias), "unrouted": unrouted}
+    return {"tracks": len(tracks), "vias": len(vias), "ground_stitching_vias": stitched,
+            "unrouted": unrouted}
